@@ -79,6 +79,8 @@ function buildCaveMask(stamp, data, nx, ny, layers) {
     const pools = (stamp.pools ?? []).map((v, q, p) => v + (hashNoise(p[q - (q % 2)], p[q - (q % 2) + 1], seed + 5 + (q % 2)) - 0.5) * 0.4 * cell);
     const norm = (v) => Math.max(0, Math.min(1, (v - min) / (max - min)));
     const reach = (CAVE.shift + CAVE.jag + CAVE.band + CAVE.rim + CAVE.outer) * cell;
+    const base = norm(stamp.z);
+    const band = cell / (max - min);
     const segs = [];
     let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
     for (const poly of stamp.polys) {
@@ -118,7 +120,7 @@ function buildCaveMask(stamp, data, nx, ny, layers) {
         for (let e = 0; e < open.length && !mouth[k / 4]; e += 4) if (segDist(mx, my, open, e) < 0.3 * cell) mouth[k / 4] = 1;
     }
     const size = cw * ch;
-    const m = { kind: "cave", i0, j0, cw, ch, F: new Float32Array(size), T: new Float32Array(size), a: new Float32Array(size), b: new Float32Array(size), c: new Float32Array(size), R: stamp.ref?.v?.length ? new Float32Array(size) : null, o: new Float32Array(size), p: new Float32Array(size), skip: new Uint8Array(size) };
+    const m = { kind: "cave", i0, j0, cw, ch, F: new Float32Array(size), T: new Float32Array(size), a: new Float32Array(size), b: new Float32Array(size), c: new Float32Array(size), R: stamp.ref?.v?.length ? new Float32Array(size) : null, dig: stamp.ref?.v?.length ? new Float32Array(size) : null, o: new Float32Array(size), p: new Float32Array(size), skip: new Uint8Array(size) };
     m.paint = stamp.paint ? layers.findIndex((l) => l.id === stamp.paint) : -1;
     m.wallPaint = stamp.wallPaint ? layers.findIndex((l) => l.id === stamp.wallPaint) : -1;
     if (m.wallPaint > 0) m.pw = new Float32Array(size);
@@ -161,7 +163,10 @@ function buildCaveMask(stamp, data, nx, ny, layers) {
             m.b[q] = smooth((u - (CAVE.band + CAVE.rim) * cell) / (CAVE.outer * cell));
             m.c[q] = smooth(sd / (CAVE.ramp * cell));
             m.o[q] = o;
-            if (m.R) m.R[q] = norm(refAt(stamp.ref, x, y));
+            if (m.R) {
+                m.R[q] = norm(refAt(stamp.ref, x, y));
+                m.dig[q] = smooth((m.R[q] - base) / band + 2);
+            }
             m.F[q] = norm(stamp.z + (fbm(x / (1.7 * cell), y / (1.7 * cell), seed + 3) - 0.5) * 2 * CAVE.floor * cell - (inside && pools.length ? poolDrop(pools, x, y, cell, seed) : 0));
             m.T[q] = norm(stamp.z + stamp.wall * (1 - CAVE.top / 2 + CAVE.top * fbm(x / (2.2 * cell), y / (2.2 * cell), seed + 7)));
             m.p[q] = (1 - m.a[q]) * (1 - o) + (1 - m.c[q]) * o;
@@ -177,7 +182,7 @@ export function applyCave(out, m, nx, raw = out) {
         if (m.skip[q]) continue;
         const k = (j0 + ((q / cw) | 0)) * nx + i0 + (q % cw);
         const r = out[k];
-        const floor = m.R ? m.F[q] + Math.min(0, raw[k] - m.R[q]) : m.F[q];
+        const floor = m.R ? m.F[q] + Math.min(0, raw[k] - m.R[q]) * m.dig[q] : m.F[q];
         const top = Math.max(r, m.T[q]);
         let closed = floor + (top - floor) * m.a[q];
         closed += (r - closed) * m.b[q];
