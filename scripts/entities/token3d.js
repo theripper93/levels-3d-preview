@@ -17,6 +17,52 @@ import { noVisionModeUniform, selfLitUniform } from "../systems/Fog.js";
 import { MIST_RENDER_ORDER } from "../systems/fogMist.js";
 import { cappedEyeHeight } from "../systems/sightCeiling.js";
 import { getQuality } from "../vfx/quality.js";
+export function resetSkinnedBounds(root, updateWorld = true) {
+    if (!root) return;
+    let skinned = false;
+    root.traverse((child) => {
+        if (!child.isSkinnedMesh) return;
+        skinned = true;
+        child.boundingBox = null;
+        child.boundingSphere = null;
+    });
+    if (skinned && updateWorld) root.updateMatrixWorld(true);
+}
+
+const _skinBox = new THREE.Box3();
+const _skinInverse = new THREE.Matrix4();
+const _skinSize = new THREE.Vector3();
+
+export function fitSkinnedBounds(token3d) {
+    const model = token3d?.model;
+    if (!model || !token3d.mesh) return;
+    const skinned = [];
+    model.traverse((child) => {
+        if (child.isSkinnedMesh) skinned.push(child);
+    });
+    if (!skinned.length) return;
+    token3d.mesh.updateMatrixWorld(true);
+    const toRoot = skinned.map((mesh) => {
+        const matrix = new THREE.Matrix4();
+        for (let node = mesh; node && node !== model.parent; node = node.parent) {
+            node.updateMatrix();
+            matrix.premultiply(node.matrix);
+        }
+        return matrix;
+    });
+    _skinBox.makeEmpty();
+    skinned.forEach((mesh, i) => {
+        mesh.computeBoundingBox();
+        _skinBox.union(mesh.boundingBox.clone().applyMatrix4(toRoot[i]));
+    });
+    if (_skinBox.isEmpty()) return;
+    _skinBox.expandByScalar(Math.max(..._skinBox.getSize(_skinSize).toArray()) * 0.5);
+    skinned.forEach((mesh, i) => {
+        mesh.boundingBox = _skinBox.clone().applyMatrix4(_skinInverse.copy(toRoot[i]).invert());
+        mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
+    });
+}
+
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -379,6 +425,7 @@ export class Token3D extends foundry.canvas.interaction.RenderFlagsMixin() {
         //Apply rotation
         model.rotation.set(this.rotationX + model.rotation._x, this.rotationY + model.rotation._y, this.rotationZ + model.rotation._z);
         //Calculate scale
+        resetSkinnedBounds(scene);
         const originalSize = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3());
         const maxSize = Math.max(originalSize.x, originalSize.y, originalSize.z);
         const targetScale = Math.min(this.baseDocumentWidth * canvas.grid.size, this.baseDocumentHeight * canvas.grid.size) / this.factor;
@@ -387,6 +434,7 @@ export class Token3D extends foundry.canvas.interaction.RenderFlagsMixin() {
         this.hasGeometry = model.geometry ? true : false;
         model.scale.set(scale, scale, scale);
         //Define hitbox and set offset parameters
+        resetSkinnedBounds(scene);
         let box = new THREE.Box3().setFromObject(scene);
         let center = box.getCenter(new THREE.Vector3());
         const updatedSize = box.getSize(new THREE.Vector3());
@@ -425,6 +473,8 @@ export class Token3D extends foundry.canvas.interaction.RenderFlagsMixin() {
         model.userData.draggable = true;
         model.userData.name = this.gtflPath;
         this.model = model;
+        this._skinnedBoundsPosed = false;
+        resetSkinnedBounds(scene);
         const bbBox = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
         this.bb = {
             width: bbBox.x,

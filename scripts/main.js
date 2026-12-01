@@ -4,7 +4,7 @@ import { TacticalCamera } from "./handlers/tacticalCamera.js";
 import { FirstPersonController } from "./handlers/firstPerson.js";
 import { TransformControls } from "./three/TransformControls.js";
 import { GLTFLoader } from "./three/GLTFLoader.js";
-import { Token3D } from "./entities/token3d.js";
+import { Token3D, fitSkinnedBounds } from "./entities/token3d.js";
 import { Ruler3D, registerRuler3D, redrawRulers3D, warmRulerMaterials } from "./systems/ruler3d.js";
 import { TokenRuler3D, registerTokenRuler3D, recreateTokenRulers3D } from "./systems/tokenRuler3d.js";
 import { unitsToPixels, centerElement } from "./helpers/coords3d.js";
@@ -1497,6 +1497,10 @@ class Levels3DPreview {
                     token.light?.update(time);
                     if (token.mixer) {
                         token.mixer.update(delta);
+                        if (!token._skinnedBoundsPosed) {
+                            token._skinnedBoundsPosed = true;
+                            fitSkinnedBounds(token);
+                        }
                     }
                     if ((token.standUp && token.standupFace) || token.isMedallion) {
                         token.faceCamera();
