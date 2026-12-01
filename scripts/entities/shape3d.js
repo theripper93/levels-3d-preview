@@ -216,7 +216,10 @@ export class Shape3D extends THREE.Object3D {
 
     updateVisibility() { }
 
-    containsPoint(point) { return false }
+    containsPoint(point) {
+        if (point.y < this.elevationBottom || point.y > this.elevationBottom + this.height) return false;
+        return this.shape?.testPoint({ x: point.x * factor, y: point.z * factor }) ?? false;
+    }
 
     normalizePoints(origin, destination) {
         const tempOrigin = origin.clone();
@@ -333,16 +336,6 @@ export class Box3D extends Shape3D {
         this.applySettings(mesh);
         this.add(mesh);
     }
-
-    containsPoint(point) {
-        if (point.x < this.origin.x) return false;
-        if (point.x > this.origin.x + this.width) return false;
-        if (point.y < this.origin.y) return false;
-        if (point.y > this.origin.y + this.height) return false;
-        if (point.z < this.origin.z) return false;
-        if (point.z > this.origin.z + this.depth) return false;
-        return true;
-    }
 }
 
 export class Sphere3D extends Shape3D {
@@ -382,19 +375,8 @@ export class Sphere3D extends Shape3D {
     }
 
     containsPoint(point) {
-        if (!this.extrude) {
-            const origin3d = new THREE.Vector3(this.origin.x, this.origin.y, this.origin.z);
-            const point3d = new THREE.Vector3(point.x, point.y, point.z);
-            const distance = origin3d.distanceTo(point3d);
-            return distance * factor <= this.shape.radius;
-        }
-        const origin2d = new THREE.Vector2(this.origin.x, this.origin.z);
-        const point2d = new THREE.Vector2(point.x, point.z);
-        const distance = origin2d.distanceTo(point2d);
-        if (distance > this.shape.radius) return false;
-        if (this.origin.y > point.y) return false;
-        if (this.origin.y + this.height < point.y) return false;
-        return true;
+        if (this.extrude) return super.containsPoint(point);
+        return PointInSolid.getDist(this.origin, point) <= this.radius;
     }
 }
 
@@ -442,17 +424,6 @@ export class Ellipse3D extends Shape3D {
         mesh.position.set(this.origin.x, this.origin.y, this.origin.z);
         this.applySettings(mesh);
         this.add(mesh);
-    }
-
-    containsPoint(point) {
-        const dx = (point.x - this.origin.x) * factor / this.shape.radiusX;
-        const dz = (point.z - this.origin.z) * factor / this.shape.radiusZ;
-        
-        if (dx * dx + dz * dz > 1) return false;
-        if (point.y < this.origin.y) return false;
-        if (point.y > this.origin.y + this.height) return false;
-        
-        return true;
     }
 }
 
@@ -597,11 +568,13 @@ export class Cone3D extends Shape3D {
     }
 
     containsPoint(point) {
+        if (this.extrude) return super.containsPoint(point);
         const shapeRadius = this.shape.radius / factor;
         const angle = this.shape.angle * (Math.PI / 180);
         const direction = this.shape.rotation * (Math.PI / 180);
 
-        if (!PointInSolid.inSphere(point, this.origin, shapeRadius)) return false;
+        const reach = this.shape.curvature === "flat" ? shapeRadius / Math.cos(angle / 2) : shapeRadius;
+        if (!PointInSolid.inSphere(point, this.origin, reach)) return false;
 
         const coneBaseCenter = {
             x: this.origin.x + Math.cos(direction) * this.coneHeight,
@@ -611,11 +584,13 @@ export class Cone3D extends Shape3D {
         
         if (this.shape.curvature === "semicircle") {
             if (!PointInSolid.inCone(point, this.origin, coneBaseCenter, angle, this.coneHeight)) {
-                const sphereRadius = shapeRadius - this.coneHeight;
-                if (!PointInSolid.inSphericalCap(point, this.origin, sphereRadius, direction, 0.5)) return false;   
+                const axis = PointInSolid.dif(coneBaseCenter, this.origin);
+                const beyondBase = PointInSolid.dotProd(PointInSolid.dif(point, coneBaseCenter), axis) >= 0;
+                if (!beyondBase || !PointInSolid.inSphere(point, coneBaseCenter, this.baseRadius)) return false;
             }
         } else {
-            if (!PointInSolid.inCone(point, this.origin, coneBaseCenter, angle, this.coneHeight)) return false;
+            const coneLength = this.shape.curvature === "round" ? shapeRadius : this.coneHeight;
+            if (!PointInSolid.inCone(point, this.origin, coneBaseCenter, angle, coneLength)) return false;
         }
 
         return true;
@@ -670,17 +645,10 @@ export class Torus3D extends Shape3D {
             const dy = point.y - this.origin.y;
             const dz = point.z - this.origin.z;
             const distXZ = Math.sqrt(dx * dx + dz * dz);
-            const distToRing = Math.sqrt((distXZ - this.radius) ** 2 + dy * dy);
+            const distToRing = Math.sqrt((distXZ - this.radius - this.tubeRadius) ** 2 + dy * dy);
             return distToRing <= this.tubeRadius;
         }
-        const dx = point.x - this.origin.x;
-        const dz = point.z - this.origin.z;
-        const distXZ = Math.sqrt(dx * dx + dz * dz);
-        if (distXZ * factor > this.shape.radius) return false;
-        if (distXZ * factor < this.shape.innerRadius) return false;
-        if (point.y < this.elevationBottom) return false;
-        if (point.y > this.elevationTop) return false;
-        return true;
+        return super.containsPoint(point);
     }
 }
 
@@ -745,6 +713,7 @@ export class Ray3D extends Shape3D {
     }
 
     containsPoint(point) {
+        if (this.extrude) return super.containsPoint(point);
         if (point.y < this.elevationBottom || point.y > this.elevationBottom + this.height) return false;
 
         const p2d = new THREE.Vector3(point.x, 0, point.z);
@@ -842,38 +811,6 @@ export class Emanation3D extends Shape3D {
     drawShape() {
         this.drawExtrude();
     }
-
-    containsPoint(point) {
-        if (this.baseType === 0) {
-            const dx = (point.x - this.origin.x) * factor / this.shape.width;
-            const dz = (point.z - this.origin.z) * factor / this.shape.depth;
-            
-            if (dx * dx + dz * dz > 1) return false;
-            if (point.y < this.origin.y) return false;
-            if (point.y > this.origin.y + this.height) return false;
-            
-            return true;
-        }
-
-        if (point.y < this.origin.y - this.height / 2) return false;
-        if (point.y > this.origin.y + this.height / 2) return false;
-        
-        const halfWidth = this.width / 2;
-        const halfDepth = this.depth / 2;
-        
-        const dx = Math.abs(point.x - this.origin.x);
-        const dz = Math.abs(point.z - this.origin.z);
-        
-        if (dx <= halfWidth && dz <= halfDepth) return true;
-        
-        const closestX = Math.max(this.origin.x - halfWidth, Math.min(point.x, this.origin.x + halfWidth));
-        const closestZ = Math.max(this.origin.z - halfDepth, Math.min(point.z, this.origin.z + halfDepth));
-        
-        const distSq = (point.x - closestX) * (point.x - closestX) + 
-                       (point.z - closestZ) * (point.z - closestZ);
-        
-        return distSq <= this.radius * this.radius;
-    }
 }
 
 class PointInSolid {
@@ -945,11 +882,7 @@ class PointInSolid {
         this.magn(axisVect) >
       Math.cos(a2);
     if (!iic) return false;
-    return this.getDist(t, p) <= h;
-    return (
-      this.dotProd(apexToXVect, axisVect) / this.magn(axisVect) <
-      this.magn(axisVect)
-    );
+    return this.dotProd(apexToXVect, axisVect) / this.magn(axisVect) <= h;
   }
 
   static getDist(p0, p1) {

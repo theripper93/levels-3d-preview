@@ -120,11 +120,15 @@ export class Region3D extends THREE.Object3D {
 
     updateVisibility() {
         for (const shape of this.children) {
-            shape.updateVisibility();
+            shape.updateVisibility?.();
         }
     }
 
     testPoint(point) {
+        if (this.children.some((child) => !child.containsPoint)) {
+            if (point.y < this.bottom || point.y > this.bottom + this.height) return false;
+            return this.region.polygonTree.testPoint({ x: point.x * factor, y: point.z * factor });
+        }
         for (const shape of this.children) {
             if (shape.containsPoint(point)) return true;
         }

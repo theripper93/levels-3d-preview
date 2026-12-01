@@ -2195,7 +2195,7 @@ export class Tile3D {
         if (!isFn) return;
         const firstGm = game.users.find((u) => u.isGM && u.active);
         if (!firstGm) return ui.notifications.error(game.i18n.localize("levels3dpreview.errors.nogm"));
-        Socket.executeInteractiveDynamesh({ users: [firstGm.id], uuid: this.document.uuid, eventId });
+        Socket.executeInteractiveDynamesh({ uuid: this.document.uuid, eventId }, { users: [firstGm.id] });
     }
 
     checkPuzzleLock() {
