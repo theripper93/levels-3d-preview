@@ -9,6 +9,7 @@ import { movementFloor } from "./helpers/elevationFloor.js";
 import { testMoveCollision, walkStep, setMoveAction } from "./handlers/moveWalk.js";
 import { registerAnimationSourceThrottle } from "./handlers/animationSourceThrottle.js";
 import { registerRulerPathfinding } from "./systems/rulerPathfinding.js";
+import { registerTokenPlacement3D } from "./systems/tokenPlacement3d.js";
 
 export function registerWrappers() {
     Object.defineProperty(foundry.canvas.placeables.Token.prototype, "object3d", {
@@ -39,6 +40,7 @@ export function registerWrappers() {
         libWrapper.register("levels-3d-preview", "foundry.canvas.layers.ControlsLayer.prototype.handlePing", HandlePing, "WRAPPER");
         libWrapper.register("levels-3d-preview", "canvas.regions.placeRegion", placeRegion, "MIXED");
         Hooks.on("preCreateRegion", applyPlacedRegionElevation);
+        registerTokenPlacement3D();
         libWrapper.register("levels-3d-preview", "foundry.documents.Scene.prototype.testSurfaceCollision", sceneTestSurfaceCollision, "MIXED");
         libWrapper.register("levels-3d-preview", "foundry.documents.TokenDocument.prototype.getVisibilityTestPoints", getVisibilityTestPoints, "MIXED");
         libWrapper.register("levels-3d-preview", "foundry.documents.TokenDocument.prototype.getVisionOrigin", getVisionOrigin, "WRAPPER");
