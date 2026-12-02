@@ -440,10 +440,6 @@ export class Meteor extends MagicProjectileBase {
         super.animate(delta);
     }
 
-    dispose() {
-        super.dispose();
-        this._rockMaterials?.forEach((material) => material.dispose());
-    }
 }
 
 export class MissileVolley extends MagicProjectileBase {
@@ -577,10 +573,6 @@ export class EarthProjectile extends ProjectileParticle {
         this.emitter.rotation.set(0, 0, 0);
     }
 
-    dispose() {
-        super.dispose();
-        this._rockMaterials?.forEach((material) => material.dispose());
-    }
 }
 
 registerEffects("projectiles", {

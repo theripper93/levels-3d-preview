@@ -28,10 +28,22 @@ export class Particle3D {
         return this;
     }
 
+    static get API_VERSION() {
+        return 2;
+    }
+
     start(socket = true) {
         if (!this._to) this.toTarget();
         if (!this._validate()) return false;
         this.params.scene = canvas.scene.id;
+        const id = this.params.id;
+        this.finished = new Promise((resolve) => {
+            const hook = Hooks.on("3DCanvasParticleEnd", (endedId, data) => {
+                if (endedId !== id) return;
+                Hooks.off("3DCanvasParticleEnd", hook);
+                resolve(data);
+            });
+        });
         if (socket) {
             Socket.Particle3D({from: this._from, to: this._to, params: this.params});
         } else {
@@ -207,6 +219,11 @@ export class Particle3D {
 
     autoSize(value = true) {
         this.params.autoSize = value;
+        return this;
+    }
+
+    radius(units) {
+        this.params.radius = (units * canvas.scene.dimensions.size) / (canvas.scene.dimensions.distance * factor);
         return this;
     }
 

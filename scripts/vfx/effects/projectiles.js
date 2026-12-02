@@ -427,11 +427,6 @@ export class Boulder extends ThrownObject {
     launchLayers(s) {
         return [smokePuff(this, { rate: 0, burst: 5, life: [0.8, 1.2], size: [s * 0.3, s * 0.5], speed: [s * 0.3, s * 0.7], speedOverLife: [1, 0.2, 0.1, 0], shape: { type: "cone", radius: s * 0.1, angle: Math.PI / 4 }, color: [[0, "ash", 0], [0.15, "ash", 0.45], [1, "smoke", 0]] })];
     }
-
-    dispose() {
-        super.dispose();
-        this._rockMaterials?.forEach((material) => material.dispose());
-    }
 }
 
 registerEffects("projectiles", {

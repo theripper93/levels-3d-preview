@@ -46,6 +46,10 @@ export class StagedBurst extends BurstEffect {
 }
 
 export class FireExplosion extends StagedBurst {
+    static get RADIUS_FACTOR() {
+        return 2.5;
+    }
+
     async build() {
         const s = this.params.scale.start;
         const radius = Math.max(this.params.emitterSize, s * 0.1);
@@ -406,6 +410,10 @@ export class JB2AExplosionNoLight extends JB2AExplosion {
 }
 
 export class SkyPillar extends StagedBurst {
+    static get RADIUS_FACTOR() {
+        return 3.5;
+    }
+
     get anchor() {
         return this._targetBottom;
     }
@@ -449,6 +457,10 @@ export class SkyPillar extends StagedBurst {
 }
 
 export class IceNova extends StagedBurst {
+    static get RADIUS_FACTOR() {
+        return 3.5;
+    }
+
     async build() {
         useColorsIfDefault(this, "#d8f6ff", "#4aa8ff");
         const s = this.params.scale.start;
@@ -474,6 +486,10 @@ export class IceNova extends StagedBurst {
 }
 
 export class Thunderwave extends StagedBurst {
+    static get RADIUS_FACTOR() {
+        return 4.5;
+    }
+
     async build() {
         useColorsIfDefault(this, "#d6ecff", "#5d7dff");
         const s = this.params.scale.start;

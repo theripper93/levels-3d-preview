@@ -29,6 +29,8 @@ export class ParticleEngine {
     constructor(_parent) {
         this._parent = _parent;
         this.effects = new Set();
+        this.pending = new Map();
+        this.skipped = new Set();
         this.toCleanup = new Set();
         this.system = new QUARKS.BatchedParticleRenderer();
         this.loader = new QUARKS.QuarksLoader(new THREE.LoadingManager());
@@ -112,8 +114,36 @@ export class ParticleEngine {
         return !!this.depthTexture && getQuality().softParticles;
     }
 
+    track(params, amount, skipped = false) {
+        const id = params?.id;
+        if (!id) return;
+        if (skipped) this.skipped.add(id);
+        const count = (this.pending.get(id) ?? 0) + amount;
+        if (count > 0) return void this.pending.set(id, count);
+        this.pending.delete(id);
+        Hooks.callAll("3DCanvasParticleEnd", id, { name: params.name ?? null, skipped: this.skipped.delete(id) });
+    }
+
+    async spawn(origin, target, params) {
+        try {
+            if (origin?.destroyed || target?.destroyed) return false;
+            const particleClass = PARTICLE_SYSTEMS.getParticleClass(params.type);
+            const projectileEmitter = new particleClass(origin, target, params);
+            if (!projectileEmitter.anchor) return false;
+            await projectileEmitter.init();
+            this.scene.add(projectileEmitter.emitter);
+            projectileEmitter.particleSystems.forEach((s) => this.system.addSystem(s));
+            this.effects.add(projectileEmitter);
+            return true;
+        } catch (error) {
+            console.error(error);
+            return false;
+        }
+    }
+
     async effect(from, to, params) {
-        if (!getQuality().enabled) return;
+        if (!getQuality().enabled) return this.track(params, 0, true);
+        this.track(params, 1);
         to = to instanceof Array ? to : [to];
         if (!from) from = [null];
         from = from instanceof Array ? from : [from];
@@ -126,20 +156,15 @@ export class ParticleEngine {
                 if (tokenAnimation?.from && tokenAnimation.from.options.start) this.playTokenAnimation(tokenAnimation.from, origin);
                 for (let target of to) {
                     if (tokenAnimation?.to && tokenAnimation.to.options.start) this.playTokenAnimation(tokenAnimation.to, target);
+                    this.track(params, 1);
                     this.sleep(startAfter).then(async () => {
-                        if (origin?.destroyed || target?.destroyed) return;
-                        const particleClass = PARTICLE_SYSTEMS.getParticleClass(params.type);
-                        const projectileEmitter = new particleClass(origin, target, params);
-                        if (!projectileEmitter.anchor) return;
-                        await projectileEmitter.init();
-                        this.scene.add(projectileEmitter.emitter);
-                        projectileEmitter.particleSystems.forEach((s) => this.system.addSystem(s));
-                        this.effects.add(projectileEmitter);
+                        if (!(await this.spawn(origin, target, params))) this.track(params, -1);
                     });
                 }
                 await this.sleep(delay);
             }
         }
+        this.track(params, -1);
     }
 
     playTokenAnimation(animationData, tokenIds) {
@@ -297,7 +322,7 @@ export class ParticleEngine {
     }
 
     disposeEffect(effect, force = false) {
-        this.effects.delete(effect);
+        if (this.effects.delete(effect)) this.track(effect.params, -1);
         effect.particleSystems.forEach((s) => {
             s.autoDestroy = true;
             s.looping = false;
@@ -393,7 +418,8 @@ export class ParticleEngine {
     }
 
     async resolveSocket(from, to, params) {
-        if (canvas.scene.id !== params.scene || !game.Levels3DPreview._active) return;
+        if (canvas.scene.id !== params.scene || !game.Levels3DPreview._active) return this.track(params, 0, true);
+        this.track(params, 1);
         if (from) {
             const fromObjects = [];
             for (let f of from) fromObjects.push(typeof f == "string" ? (await fromUuid(f)) ?? f : f);
@@ -405,6 +431,7 @@ export class ParticleEngine {
             to = toObjects.map((t) => t._object ?? t);
         }
         this.effect(from, to, params);
+        this.track(params, -1);
     }
 
     static getScale() {

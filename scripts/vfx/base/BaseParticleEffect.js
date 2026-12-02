@@ -5,7 +5,7 @@ import { factor } from "../../main.js";
 import { ParticleEngine } from "../engine.js";
 import { Particle3D } from "../api.js";
 import { PARTICLE_SYSTEMS } from "../registry.js";
-import { BLENDING, getSpriteMaterial, getTextureMaterial } from "../materials.js";
+import { BLENDING, getSpriteMaterial, getTextureMaterial, isPersistentMap } from "../materials.js";
 import { Palette } from "../palette.js";
 import { sampleLightAt, additiveGain } from "../probe.js";
 import { shake } from "../cameraShake.js";
@@ -33,6 +33,28 @@ function withDefaults(defaults, params) {
     return result;
 }
 
+function regionPosition(region) {
+    const shape = region.shapes?.[0];
+    if (!shape) return null;
+    let x = shape.x;
+    let y = shape.y;
+    if (shape.type === "rectangle") {
+        x += shape.width / 2;
+        y += shape.height / 2;
+    } else if (shape.type === "line") {
+        const rotation = Math.toRadians(shape.rotation ?? 0);
+        x += (Math.cos(rotation) * shape.length) / 2;
+        y += (Math.sin(rotation) * shape.length) / 2;
+    } else if (shape.points?.length) {
+        x = y = 0;
+        for (let i = 0; i < shape.points.length; i += 2) {
+            x += shape.points[i] / (shape.points.length / 2);
+            y += shape.points[i + 1] / (shape.points.length / 2);
+        }
+    }
+    return coords3d.posCanvasTo3d({ x, y, z: Number.isFinite(region.elevation?.bottom) ? region.elevation.bottom : 0 });
+}
+
 export class BaseParticleEffect {
     constructor(from, to, params) {
         this.from = from;
@@ -41,6 +63,7 @@ export class BaseParticleEffect {
         this.params = withDefaults(this.defaultSettings, params);
         this.setMeshSurface();
         this.autoSize();
+        if (this.params.radius > 0) this.params.scale.start = this.params.radius / this.constructor.RADIUS_FACTOR;
         this.params.color.start = this.params.color.start.map((c) => new THREE.Color(c));
         this.params.color.end = this.params.color.end.map((c) => new THREE.Color(c));
         this._origin = this.inferPosition(from);
@@ -82,6 +105,10 @@ export class BaseParticleEffect {
 
     static get TARGET_SIZED() {
         return false;
+    }
+
+    static get RADIUS_FACTOR() {
+        return 3;
     }
 
     static get DEFAULT_EMITTER_SIZE() {
@@ -267,8 +294,8 @@ export class BaseParticleEffect {
         this.releaseLights();
         this._meshes.forEach((mesh) => {
             mesh.removeFromParent();
-            mesh.geometry?.dispose();
-            if (!mesh.material?.userData.shared) mesh.material?.dispose();
+            if (!mesh.geometry?.userData.shared) mesh.geometry?.dispose();
+            if (!mesh.material?.userData.shared && !isPersistentMap(mesh.material?.map)) mesh.material?.dispose();
         });
         this._meshes = [];
     }
@@ -312,9 +339,7 @@ export class BaseParticleEffect {
 
     attach() {
         if (!this.params.attach) return;
-        const objectId = this.to.id;
-        const object3D = game.Levels3DPreview.tokens[objectId].mesh;
-        this._attachTarget = object3D;
+        this._attachId = this.to?.id;
     }
 
     async getBasicMaterial(filePath, blending = THREE.AdditiveBlending) {
@@ -418,9 +443,10 @@ export class BaseParticleEffect {
     inferPosition(object, isTarget) {
         if (!object) return null;
         if (object.isVector3) return object.clone();
-        if (object.x !== undefined && object.y !== undefined && object.z !== undefined) {
-            return coords3d.posCanvasTo3d(object);
+        if (object.x !== undefined && object.y !== undefined && !object.document) {
+            return coords3d.posCanvasTo3d({ x: object.x, y: object.y, z: object.z ?? object.elevation ?? 0 });
         }
+        if (object instanceof foundry.canvas.placeables.Region || object instanceof RegionDocument) return regionPosition(object.document ?? object);
         if (object instanceof foundry.canvas.placeables.Token) {
             if (isTarget) {
                 this._targetBottom = game.Levels3DPreview.tokens[object.id].mesh.position.clone();
@@ -541,9 +567,13 @@ export class BaseParticleEffect {
     }
 
     animate(delta) {
-        if (this._attachTarget) {
-            if (this.to instanceof foundry.canvas.placeables.Token) this.emitter.rotation.copy(this._attachTarget.rotation);
-            this.emitter.position.copy(this._attachTarget.position);
+        if (!this._attachId) return;
+        const mesh = game.Levels3DPreview.tokens[this._attachId]?.mesh;
+        if (!mesh) {
+            if (!canvas.scene.tokens.has(this._attachId)) this.onEnd();
+            return;
         }
+        if (this.to instanceof foundry.canvas.placeables.Token) this.emitter.rotation.copy(mesh.rotation);
+        this.emitter.position.copy(mesh.position);
     }
 }

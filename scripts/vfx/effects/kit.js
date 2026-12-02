@@ -58,10 +58,11 @@ export async function loadRock(effect, path) {
         if (child.isMesh && !rock) rock = child;
     });
     if (!rock) return null;
-    const material = new THREE.MeshBasicMaterial({ map: rock.material.map, fog: true });
-    effect._rockMaterials = [...(effect._rockMaterials ?? []), material];
+    const material = (rockMaterials[path] ??= new THREE.MeshBasicMaterial({ map: rock.material.map, fog: true })).clone();
     return { geometry: rock.geometry, material };
 }
+
+const rockMaterials = {};
 
 export async function rockLayer(effect, rock, spec) {
     const system = await createLayer(effect, { sprite: "debris_2x2", blend: "normal", ...spec });

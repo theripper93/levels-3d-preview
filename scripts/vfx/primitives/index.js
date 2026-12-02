@@ -19,6 +19,7 @@ export function updatePrimitives(effect, delta) {
 }
 
 const quadGeometry = new PlaneGeometry(1, 1);
+quadGeometry.userData.shared = true;
 
 export async function spriteQuad(effect, path, { color = effect.palette.glow, blending = AdditiveBlending, parent = effect.emitter, horizontal = false } = {}) {
     const material = (await getTextureMaterial(path, blending, effect)).clone();

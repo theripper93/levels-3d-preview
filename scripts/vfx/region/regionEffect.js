@@ -55,7 +55,7 @@ export function resolveRegionFx(region, isFog = false) {
     const theme = THEMES[id];
     const base = flags.color || (theme.colors ? null : region.color?.css) || null;
     const colors = base ? [base, new THREE.Color(base).multiplyScalar(0.4).getStyle()] : theme.colors;
-    return { id, theme, colors, intensity: Number.isFinite(Number(flags.intensity)) && flags.intensity !== "" && flags.intensity !== null && flags.intensity !== undefined ? Number(flags.intensity) : 1, particles: flags.particles !== false, projection: flags.projection !== false };
+    return { id, theme, colors, intensity: Number.isFinite(Number(flags.intensity)) && flags.intensity !== "" && flags.intensity !== null && flags.intensity !== undefined ? Number(flags.intensity) : 1, particles: flags.particles !== false, projection: flags.projection !== false, directional: flags.directional };
 }
 
 function regionOrigin(region, bounds) {
@@ -312,7 +312,7 @@ export class RegionEffect extends THREE.Group {
     }
 
     playDirectional() {
-        const type = this.fx.theme.directional;
+        const type = this.fx.directional === false ? null : this.fx.directional || this.fx.theme.directional;
         const shape = this.region3d.region.shapes?.[0];
         if (!type || !Number.isFinite(this.castStart) || !getQuality().enabled || !["cone", "line"].includes(shape?.type)) return;
         const cone = shape.type === "cone";
