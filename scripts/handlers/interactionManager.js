@@ -887,8 +887,9 @@ export class InteractionManager {
     _hoverTest(object, hasLayer, layerEntity) {
         const userData = object.userData;
         if (userData.ignoreHover || userData.noIntersect) return false;
-        if (!hasLayer) return true;
         const entity3D = userData.entity3D;
+        if (entity3D?.embeddedName === "Region" && (entity3D.placeable?.isPreview || canvas.regions?._placementContext)) return false;
+        if (!hasLayer) return true;
         if (entity3D) {
             const name = entity3D.embeddedName;
             if (layerEntity !== name && name !== "Note" && name !== "Tile") return false;
@@ -1136,7 +1137,7 @@ export class InteractionManager {
             if (this.activeLayerEntity !== child.userData?.entity3D?.embeddedName && child.userData?.entity3D?.embeddedName !== "Wall" && child.userData?.entity3D?.embeddedName !== "Tile" && child.userData?.entity3D?.embeddedName !== "Note") continue;
             if (!child.visible) continue;
             if (this.activeLayerEntity !== "Tile" && child.userData?.entity3D?.embeddedName === "Tile" && !child.userData?.entity3D?.collision && !child.userData?.entity3D?.isDoor) continue;
-            if (child.userData?.entity3D?.embeddedName === "Region" && ui.controls.tool?.name !== "select") continue;
+            if (child.userData?.entity3D?.embeddedName === "Region" && (ui.controls.tool?.name !== "select" || child.userData.entity3D.placeable?.isPreview || canvas.regions._placementContext)) continue;
             if (child.userData?.hitbox && child.userData.interactive) intersectTargets.push(child.userData.hitbox);
         }
 

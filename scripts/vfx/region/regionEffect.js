@@ -29,6 +29,19 @@ const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
 const lightColor = new THREE.Color();
 
 const hitboxMaterials = new Map();
+let warmups = null;
+
+function premultiply(material) {
+    return Object.assign(material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+}
+
+const MATERIALS = {
+    ground: (uniforms) => premultiply(createProjectionMaterial({ fragment: groundFragment, uniforms, blending: "normal" })),
+    flat: (uniforms) => premultiply(new THREE.ShaderMaterial({ uniforms, vertexShader: flatVertex, fragmentShader: flatFragment, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 })),
+    shell: (uniforms) => premultiply(new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms }, vertexShader: shellVertex, fragmentShader: shellFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide })),
+    edge: (uniforms) => premultiply(new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms }, vertexShader: edgeVertex, fragmentShader: edgeFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide })),
+    fog: (uniforms) => new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms }, vertexShader: fogVertex, fragmentShader: fogFragment, transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide }),
+};
 
 export function hitboxMaterial(side = THREE.FrontSide) {
     let material = hitboxMaterials.get(side);
@@ -125,29 +138,14 @@ export class RegionEffect extends THREE.Group {
         };
     }
 
-    premultiply(material) {
-        return Object.assign(material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
-    }
-
     createGround() {
         const [x, z, width, depth] = this.field.rect;
-        const material = this.premultiply(createProjectionMaterial({ fragment: groundFragment, uniforms: this.uniforms, blending: "normal" }));
-        this.ground = createProjectionVolume(material);
+        this.ground = createProjectionVolume(MATERIALS.ground(this.uniforms));
         this.ground.position.set(x + width / 2, (this.bottom + this.top) / 2, z + depth / 2);
         this.ground.scale.set(width, this.top - this.bottom, depth);
         this.ground.frustumCulled = false;
         this.add(this.ground);
-        const flatMaterial = this.premultiply(new THREE.ShaderMaterial({
-            uniforms: this.uniforms,
-            vertexShader: flatVertex,
-            fragmentShader: flatFragment,
-            transparent: true,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -1,
-            polygonOffsetUnits: -4,
-        }));
-        this.flat = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), flatMaterial);
+        this.flat = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), MATERIALS.flat(this.uniforms));
         this.flat.position.set(x + width / 2, this.groundLevel + 0.001, z + depth / 2);
         this.flat.layers.set(VFX_LAYER);
         this.add(this.flat);
@@ -155,14 +153,7 @@ export class RegionEffect extends THREE.Group {
     }
 
     createShells() {
-        const material = this.premultiply(new THREE.ShaderMaterial({
-            uniforms: { ...sceneUniforms, ...this.uniforms, uBounds: { value: new THREE.Vector2(this.region3d.bottom, this.region3d.bottom + this.region3d.height) } },
-            vertexShader: shellVertex,
-            fragmentShader: shellFragment,
-            transparent: true,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-        }));
+        const material = MATERIALS.shell({ ...this.uniforms, uBounds: { value: new THREE.Vector2(this.region3d.bottom, this.region3d.bottom + this.region3d.height) } });
         this.shellMaterial = material;
         this.region3d.updateMatrixWorld(true);
         this.region3d.traverse((child) => {
@@ -228,14 +219,7 @@ export class RegionEffect extends THREE.Group {
         geometry.setAttribute("aSide", new THREE.BufferAttribute(side, 1));
         geometry.setAttribute("aExtend", new THREE.BufferAttribute(extend, 1));
         geometry.setIndex(index);
-        this.edgeMaterial ??= this.premultiply(new THREE.ShaderMaterial({
-            uniforms: { ...sceneUniforms, ...this.uniforms, uEdgeWidth: { value: EDGE_WIDTH } },
-            vertexShader: edgeVertex,
-            fragmentShader: edgeFragment,
-            transparent: true,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-        }));
+        this.edgeMaterial ??= MATERIALS.edge({ ...this.uniforms, uEdgeWidth: { value: EDGE_WIDTH } });
         const mesh = new THREE.Mesh(geometry, this.edgeMaterial);
         mesh.frustumCulled = false;
         mesh.userData.ownsGeometry = true;
@@ -244,24 +228,40 @@ export class RegionEffect extends THREE.Group {
     }
 
     createFog() {
-        const material = new THREE.ShaderMaterial({
-            uniforms: { ...sceneUniforms, ...this.uniforms },
-            vertexShader: fogVertex,
-            fragmentShader: fogFragment,
-            transparent: true,
-            depthWrite: false,
-            depthTest: false,
-            side: THREE.BackSide,
-        });
         const [x, z, width, depth] = this.field.rect;
         const bottom = this.uniforms.uShape.value.y;
         const top = this.uniforms.uShape.value.z;
-        this.fogMesh = new THREE.Mesh(boxGeometry, material);
+        this.fogMesh = new THREE.Mesh(boxGeometry, MATERIALS.fog(this.uniforms));
         this.fogMesh.position.set(x + width / 2, (bottom + top) / 2, z + depth / 2);
         this.fogMesh.scale.set(width, Math.max(top - bottom, 0.001), depth);
         this.fogMesh.layers.set(VFX_LAYER);
         this.fogMesh.frustumCulled = false;
         this.add(this.fogMesh);
+    }
+
+    translate(offset) {
+        this.position.add(offset);
+        if (!this.uniforms) return;
+        const { rect, bounds } = this.field;
+        rect[0] += offset.x;
+        rect[1] += offset.z;
+        bounds.minX += offset.x;
+        bounds.maxX += offset.x;
+        bounds.minZ += offset.z;
+        bounds.maxZ += offset.z;
+        this.origin.x += offset.x;
+        this.origin.z += offset.z;
+        this.bottom += offset.y;
+        this.top += offset.y;
+        this.groundLevel += offset.y;
+        const { uFieldRect, uOrigin, uShape } = this.uniforms;
+        uFieldRect.value.x += offset.x;
+        uFieldRect.value.y += offset.z;
+        uOrigin.value.x += offset.x;
+        uOrigin.value.y += offset.z;
+        uShape.value.y += offset.y;
+        uShape.value.z += offset.y;
+        this.shellMaterial?.uniforms.uBounds.value.addScalar(offset.y);
     }
 
     updateMode() {
@@ -356,12 +356,10 @@ export class RegionEffect extends THREE.Group {
 
     static warm() {
         const uniforms = { uField: { value: null }, uTime: regionTime };
-        warm(
-            createProjectionMaterial({ fragment: groundFragment, uniforms, blending: "normal" }),
-            new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms, uBounds: { value: new THREE.Vector2() } }, vertexShader: shellVertex, fragmentShader: shellFragment, transparent: true }),
-            new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms, uEdgeWidth: { value: EDGE_WIDTH } }, vertexShader: edgeVertex, fragmentShader: edgeFragment, transparent: true }),
-            new THREE.ShaderMaterial({ uniforms: { ...sceneUniforms, ...uniforms }, vertexShader: fogVertex, fragmentShader: fogFragment, transparent: true }),
-            new THREE.ShaderMaterial({ uniforms, vertexShader: flatVertex, fragmentShader: flatFragment, transparent: true }),
-        );
+        warmups ??= [
+            ...["ground", "flat", "shell", "fog"].map((type) => new THREE.Mesh(boxGeometry, MATERIALS[type](uniforms))),
+            MATERIALS.edge({ ...uniforms, uEdgeWidth: { value: EDGE_WIDTH } }),
+        ];
+        warm(...warmups);
     }
 }

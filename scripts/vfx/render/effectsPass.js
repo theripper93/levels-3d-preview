@@ -24,7 +24,7 @@ export function setEnabled(enabled) {
 
 export function warm(...materials) {
     for (const material of materials) {
-        const proxy = new Mesh(warmGeometry, material);
+        const proxy = material.isMesh ? material : new Mesh(warmGeometry, material);
         proxy.frustumCulled = false;
         proxy.layers.set(VFX_LAYER);
         warming.add(proxy);

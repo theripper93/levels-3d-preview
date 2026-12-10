@@ -667,6 +667,8 @@ export function registerWrappers() {
                             break;
                     }
                     break;
+                default:
+                    height = canvas.dimensions.size;
             }
             return height / canvas.scene.dimensions.distancePixels;
         }
@@ -719,7 +721,7 @@ export function registerWrappers() {
                     if (!Number.isFinite(height)) height = getRegionShapeHeight(document.shapes[0]);
                     if (!Number.isFinite(height)) return;
                     let bottom = placement.surface + placement.offset;
-                    const isNotCube = document.shapes[0].type !== "rectangle";
+                    const isNotCube = !["rectangle", "polygon"].includes(document.shapes[0].type);
                     if (isNotCube) bottom -= height / 2;
                     if (bottom != elevation.bottom) {
                         document.updateSource({ elevation: { bottom, top: bottom + height } });

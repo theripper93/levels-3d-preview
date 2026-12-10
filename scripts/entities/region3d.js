@@ -7,17 +7,14 @@ import { ObscureVisionConfig, ObscureVisionRegionBehaviorType } from "../apps/ob
 import { RegionEffect, THEMES, hitboxMaterial, resolveRegionFx } from "../vfx/region/index.js";
 import { getSetting } from "../settings/settingsConfig.js";
 import { RegionOutline3D, regionFillMaterial } from "./effects/regionOutline.js";
+import { compileForComposer } from "../render/pipeline.js";
 
 export class Region3D extends THREE.Object3D {
     constructor(region, hidden = false) {
         super();
         this.isFog = region.behaviors.some((b) => b.type === "levels-3d-preview.obscureVision" && b.disabled === false);
         this.region = region;
-        this.top = Number.isFinite(this.region.elevation.top) ?
-            this.region.elevation.top * canvas.scene.dimensions.distancePixels / factor : 0;
-        this.bottom = Number.isFinite(this.region.elevation.bottom) ?
-            this.region.elevation.bottom * canvas.scene.dimensions.distancePixels / factor : 0;
-        this.height = this.top !== this.bottom ? this.top - this.bottom : 0.001;
+        this.readElevation();
         const extrudeRegion = (region.shapes?.length > 1) || region.restriction.enabled;
         // this.material = new DiagonalStripesMaterial({ color: region.color.css });
         // this.material.side = this.height < 0.01 ? THREE.FrontSide : THREE.DoubleSide;
@@ -44,6 +41,24 @@ export class Region3D extends THREE.Object3D {
     }
     #bottom = 0;
     #height = 0.01;
+
+    readElevation() {
+        this.top = Number.isFinite(this.region.elevation.top) ?
+            this.region.elevation.top * canvas.scene.dimensions.distancePixels / factor : 0;
+        this.bottom = Number.isFinite(this.region.elevation.bottom) ?
+            this.region.elevation.bottom * canvas.scene.dimensions.distancePixels / factor : 0;
+        this.height = this.top !== this.bottom ? this.top - this.bottom : 0.001;
+    }
+
+    translate(anchor) {
+        const bottom = this.bottom;
+        this.readElevation();
+        const offset = new THREE.Vector3((anchor.x - this._anchor.x) / factor, this.bottom - bottom, (anchor.y - this._anchor.y) / factor);
+        this._anchor = anchor;
+        if (this.outline) this.outline.key = null;
+        this.position.add(offset);
+        this.effect?.translate(offset);
+    }
 
     get mesh() {
         return this;
@@ -125,7 +140,7 @@ export class Region3D extends THREE.Object3D {
     }
 
     testPoint(point) {
-        if (this.children.some((child) => !child.containsPoint)) {
+        if (this.position.lengthSq() || this.children.some((child) => !child.containsPoint)) {
             if (point.y < this.bottom || point.y > this.bottom + this.height) return false;
             return this.region.polygonTree.testPoint({ x: point.x * factor, y: point.z * factor });
         }
@@ -211,25 +226,45 @@ export class Region3D extends THREE.Object3D {
 
     static handle(region, hidden) {
         if (region.document) region = region.document
-        if (this.regions.has(region)) {
-            // refreshRegion fires on hover/control too; skip the (expensive) rebuild when nothing
-            // that affects the 3D representation has changed.
-            const existing = this.regions.get(region);
-            if (existing._signature === this.getSignature(region, hidden)) {
-                existing.refreshState();
-                return existing;
-            }
-            return this.update(region, hidden);
+        const existing = this.regions.get(region);
+        if (!existing) return this.create(region, hidden);
+        // refreshRegion fires on hover/control too; skip the (expensive) rebuild when nothing
+        // that affects the 3D representation has changed.
+        if (existing._signature !== this.getSignature(region, hidden)) return this.update(region, hidden);
+        const anchor = this.getAnchor(region);
+        if (!foundry.utils.equals(anchor, existing._anchor)) {
+            if (!this.canTranslate(region, existing)) return this.update(region, hidden);
+            existing.translate(anchor);
         }
-        return this.create(region, hidden);
+        existing.refreshState();
+        return existing;
+    }
+
+    static canTranslate(region, existing) {
+        return !!region.object?.isPreview && !region.shapes.some((shape) => shape.gridBased) && !existing.effect?.edgeMaterial;
+    }
+
+    static getAnchor(region) {
+        const shape = region.shapes?.[0];
+        const { bottom, top } = region.elevation ?? {};
+        return { x: shape?.x ?? shape?.points?.[0] ?? 0, y: shape?.y ?? shape?.points?.[1] ?? 0, bottom: Number.isFinite(bottom) && Number.isFinite(top) ? bottom : 0 };
+    }
+
+    static relative(data, anchor) {
+        if (Array.isArray(data)) return data.map((value) => this.relative(value, anchor));
+        if (!data || typeof data !== "object") return data;
+        const result = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, this.relative(value, anchor)]));
+        if (Number.isFinite(data.x) && Number.isFinite(data.y)) Object.assign(result, { x: data.x - anchor.x, y: data.y - anchor.y });
+        if (Array.isArray(data.points)) result.points = data.points.map((value, i) => value - (i % 2 ? anchor.y : anchor.x));
+        return result;
     }
 
     static getSignature(region, hidden) {
         try {
+            const { bottom, top } = region.elevation ?? {};
             return JSON.stringify([
-                (region.shapes ?? []).map((s) => s?.toObject?.() ?? s),
-                region.elevation?.top,
-                region.elevation?.bottom,
+                (region.shapes ?? []).map((s) => this.relative(s?.toObject?.() ?? s, this.getAnchor(region))),
+                Number.isFinite(bottom) && Number.isFinite(top) ? Math.round((top - bottom) * 1e6) : [bottom, top],
                 region.color?.css ?? String(region.color),
                 region.getFlag("levels-3d-preview", "shaders") ?? null,
                 region.getFlag("levels-3d-preview", "regionFx") ?? null,
@@ -259,13 +294,18 @@ export class Region3D extends THREE.Object3D {
     }
 
     static update(region, hidden) {
-        this.regions.get(region).destroy();
-        return this.create(region, hidden);
+        const previous = this.regions.get(region);
+        const region3d = this.create(region, hidden);
+        const parent = game.Levels3DPreview;
+        for (const object of [region3d.fx ? null : region3d, region3d.effect]) if (object?.parent) compileForComposer(parent, object, parent.camera, parent.scene);
+        previous.destroy();
+        return region3d;
     }
 
     static create(region, hidden) {
         const region3d = new Region3D(region, hidden);
         region3d._signature = this.getSignature(region, hidden);
+        region3d._anchor = this.getAnchor(region);
         this.regions.set(region, region3d);
         region3d.refreshState();
         return region3d;
