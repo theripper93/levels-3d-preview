@@ -531,9 +531,8 @@ export class ScatterField {
         if (!base) {
             const grid = await readDensity(this.document, data);
             if (version !== this.version || this.disposed) return;
-            const depth = this.document.getFlag("levels-3d-preview", "depth");
             const sampledAt = performance.now();
-            const sampler = sampleSurface(this.sceneRect(), { top: depth > 0 ? t.center.y + depth / factor : Infinity });
+            const sampler = sampleSurface(this.sceneRect(), { top: this.sampleTop(set) });
             const sample = (lx, ly) => {
                 const p = this.localToScene(lx, ly);
                 return sampler.sample(p.x, p.y);
@@ -549,8 +548,7 @@ export class ScatterField {
             if (version !== this.version || this.disposed) return;
             const dirty = this.dirty;
             this.dirty = null;
-            const depth = this.document.getFlag("levels-3d-preview", "depth");
-            base = this.patchBase(base, dirty, depth > 0 ? t.center.y + depth / factor : Infinity, blockers, radii, set, data);
+            base = this.patchBase(base, dirty, this.sampleTop(set), blockers, radii, set, data);
         }
         const { nx, ny, cell } = base.grid;
         const explicit = explicitInstances({ items: data.items, set, nx, ny, cell, gridPx, sample: base.sample, fallbackY: t.center.y, flat: this.flatTolerance(data, set) });
@@ -596,6 +594,11 @@ export class ScatterField {
         this.stats = { instances: this.instances.length, meshes: this.content.children.length + this.itemContent.children.length, ms: Math.round(performance.now() - start) };
         if (this.updateProxies(items)) t.sendToWorker();
         Hooks.callAll("3DCanvasScatterGenerated", this);
+    }
+
+    sampleTop(set) {
+        const depth = this.document.getFlag("levels-3d-preview", "depth");
+        return set?.kind === "furnish" && depth > 0 ? this.tile3d.center.y + depth / factor : Infinity;
     }
 
     async loadAssets(instances) {

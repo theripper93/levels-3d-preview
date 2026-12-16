@@ -313,7 +313,10 @@ export function registerWrappers() {
             const stashWalls = () => {
                 if (this.config?.type === "light") this._l3dWallPoints = this.points.slice();
             };
-            if (useMultithreading) {
+            if (this.config?.edgeTypes?.wall === false) {
+                wrapped(...args);
+                stashWalls();
+            } else if (useMultithreading) {
                 _computePolygonMultithreaded.bind(this)(() => (wrapped(...args), stashWalls()), ...args);
             } else {
                 _computePolygon.bind(this)(() => (wrapped(...args), stashWalls()), ...args);
