@@ -39,12 +39,14 @@ const handlers = {
         const healingTypes = Array.from(activity.healing?.types ?? []);
         return themeFromDamage([...damageTypes, ...healingTypes]) ?? (activity.type === "heal" ? "healing" : activity.item?.type === "spell" ? "arcane" : null);
     },
-    pf2e: (regionDocument) => {
-        const origin = regionDocument.flags?.pf2e?.origin;
-        if (!origin) return null;
-        return themeFromKeywords(origin.name) ?? themeFromDamage(origin.traits) ?? "arcane";
-    },
+    pf2e: (regionDocument) => themeFromOrigin(regionDocument.flags?.pf2e?.origin),
+    sf2e: (regionDocument) => themeFromOrigin(regionDocument.flags?.sf2e?.origin),
 };
+
+function themeFromOrigin(origin) {
+    if (!origin) return null;
+    return themeFromKeywords(origin.name) ?? themeFromDamage(origin.traits) ?? "arcane";
+}
 
 export function isLockedOnOrigin(item) {
     const system = game.system.id;
