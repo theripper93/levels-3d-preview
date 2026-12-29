@@ -3,6 +3,19 @@ import * as THREE from "three";
 export const OUTLINE_LAYER = 27;
 export const OUTLINE_ORDER = Number.MAX_SAFE_INTEGER - 8;
 
+export function installOutlineLayerFilter(renderer) {
+    const render = renderer.render;
+    renderer.render = function (scene, camera) {
+        if (!scene.overrideMaterial || !camera.layers.isEnabled(OUTLINE_LAYER)) return render.call(this, scene, camera);
+        camera.layers.disable(OUTLINE_LAYER);
+        try {
+            return render.call(this, scene, camera);
+        } finally {
+            camera.layers.enable(OUTLINE_LAYER);
+        }
+    };
+}
+
 const MARK_DEPTH = -0.99999;
 const RIM_DEPTH = -0.9999;
 
@@ -138,9 +151,10 @@ export function createProxy(source, material, renderOrder, color) {
     Object.assign(proxy.userData, { noIntersect: true, ignoreHover: true, ignoreIntersect: true, noOutline: true, noShaders: true, noSurface: true });
     if (!source.geometry.boundingSphere) source.geometry.computeBoundingSphere();
     const sphere = source.geometry.boundingSphere;
-    proxy.onBeforeRender = (renderer, scene, camera, geometry, material) => {
+    proxy.onBeforeRender = (renderer, scene, camera, geometry, renderMaterial) => {
         proxy.matrixWorld.copy(source.matrixWorld);
         if (source.isInstancedMesh) proxy.count = source.count;
+        if (renderMaterial !== material) return;
         const uniforms = material.uniforms;
         uniforms.outlineCenter.value.copy(sphere.center).applyMatrix4(source.matrixWorld);
         if (color) uniforms.outlineColor.value.copy(color);

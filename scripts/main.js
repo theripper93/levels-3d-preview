@@ -53,6 +53,7 @@ import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { RenderPixelatedPass } from "three/addons/postprocessing/RenderPixelatedPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutlineHandler } from "./handlers/OutlineHandler.js";
+import { installOutlineLayerFilter } from "./render/outlineShell.js";
 import { DetectionLook } from "./handlers/detectionLook.js";
 import { ShaderHandler, shaders } from "./shaders/ShaderLib.js";
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
@@ -696,6 +697,7 @@ class Levels3DPreview {
         this.tileOcclusion = new TileOcclusionSystem(this);
         this.drawings = new Drawings3D(this);
         installFixedSamplers(this.renderer);
+        installOutlineLayerFilter(this.renderer);
 
         this.renderer.debug.checkShaderErrors = true;
 
