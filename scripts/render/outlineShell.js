@@ -129,7 +129,7 @@ export function createProxy(source, material, renderOrder, color) {
         proxy = new THREE.SkinnedMesh(source.geometry, material);
         proxy.skeleton = source.skeleton;
         proxy.bindMatrix = source.bindMatrix;
-        proxy.bindMatrixInverse = source.bindMatrixInverse;
+        proxy.bindMatrixInverse.copy(source.bindMatrixInverse);
         proxy.bindMode = source.bindMode;
     } else if (source.isInstancedMesh) {
         proxy = new THREE.InstancedMesh(source.geometry, material, 0);
@@ -151,8 +151,10 @@ export function createProxy(source, material, renderOrder, color) {
     Object.assign(proxy.userData, { noIntersect: true, ignoreHover: true, ignoreIntersect: true, noOutline: true, noShaders: true, noSurface: true });
     if (!source.geometry.boundingSphere) source.geometry.computeBoundingSphere();
     const sphere = source.geometry.boundingSphere;
+    if (source.isSkinnedMesh) proxy.boundingSphere = (source.boundingSphere ?? sphere).clone();
     proxy.onBeforeRender = (renderer, scene, camera, geometry, renderMaterial) => {
         proxy.matrixWorld.copy(source.matrixWorld);
+        if (source.isSkinnedMesh) proxy.bindMatrixInverse.copy(source.bindMatrixInverse);
         if (source.isInstancedMesh) proxy.count = source.count;
         if (renderMaterial !== material) return;
         const uniforms = material.uniforms;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { prepareSkinnedPicking } from "../three/skinnedPicking.js";
 import { factor, MODULE_ID } from "../main.js";
 import { Light3D } from "./light3d.js";
 import { TokenAnimationHandler } from "../handlers/tokenAnimationHandler.js";
@@ -469,6 +470,7 @@ export class Token3D extends foundry.canvas.interaction.RenderFlagsMixin() {
                 child.receiveShadow = true;
                 if (this.collisionPlane) child.geometry.computeBoundsTree();
             }
+            if (child.isSkinnedMesh) prepareSkinnedPicking(child.geometry);
         });
         model.userData.draggable = true;
         model.userData.name = this.gtflPath;
